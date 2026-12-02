@@ -1,0 +1,168 @@
+{
+  "enrich": {
+    "object_types": {
+      "Customer": {
+        "label": "Customer",
+        "description": "A person or business with an account",
+        "properties": {
+          "segment": {
+            "label": "Customer segment"
+          },
+          "fraud_flag": {
+            "label": "Flagged for fraud review"
+          },
+          "open_orders": {
+            "label": "Number of open orders"
+          }
+        }
+      },
+      "Order": {
+        "label": "Order",
+        "description": "A customer's order",
+        "properties": {
+          "total": {
+            "label": "Order total (USD)"
+          },
+          "days_since_delivery": {
+            "label": "Days since delivery"
+          }
+        }
+      }
+    },
+    "new_object_types": {},
+    "roles": [
+      {
+        "id": "support_agent",
+        "label": "Support agent",
+        "doc": "docs/refund_policy.md",
+        "quote": "Support agents and team leads may issue refunds on behalf of customers."
+      },
+      {
+        "id": "team_lead",
+        "label": "Team lead",
+        "doc": "docs/refund_policy.md",
+        "quote": "A refund over 200 USD must be approved by a team lead."
+      }
+    ]
+  },
+  "extract:docs/notice_2026-07.md#0": {
+    "actions": [],
+    "rules": [
+      {
+        "id": "refund_over_100_needs_team_lead",
+        "action": "issue_refund",
+        "when": "params.amount > 100",
+        "then": {
+          "require_approval": "team_lead"
+        },
+        "message": "Refunds over 100 USD need a team lead's approval",
+        "effective_date": "2026-07-01",
+        "quote": "From 2026-07-01, a refund over 100 USD must be approved by a team lead."
+      }
+    ],
+    "facts": [
+      {
+        "type": "Customer",
+        "id": "C-104",
+        "set": {
+          "fraud_flag": true
+        },
+        "quote": "Customer C-104 has been flagged for fraud review following three chargebacks."
+      }
+    ],
+    "roles": []
+  },
+  "extract:docs/refund_policy.md#0": {
+    "actions": [
+      {
+        "name": "issue_refund",
+        "label": "Issue a refund",
+        "allowed_roles": [
+          "support_agent",
+          "team_lead"
+        ],
+        "quote": "Support agents and team leads may issue refunds on behalf of customers."
+      }
+    ],
+    "rules": [
+      {
+        "id": "refund_not_over_order_total",
+        "action": "issue_refund",
+        "when": "params.amount > params.order_id.total",
+        "then": "deny",
+        "message": "A refund may not exceed the order total",
+        "effective_date": null,
+        "quote": "A refund may not exceed the total of the order."
+      },
+      {
+        "id": "refund_over_200_needs_team_lead",
+        "action": "issue_refund",
+        "when": "params.amount > 200",
+        "then": {
+          "require_approval": "team_lead"
+        },
+        "message": "Refunds over 200 USD need a team lead's approval",
+        "effective_date": null,
+        "quote": "A refund over 200 USD must be approved by a team lead."
+      },
+      {
+        "id": "undelivered_orders_not_refundable",
+        "action": "issue_refund",
+        "when": "params.order_id.status != 'delivered'",
+        "then": "deny",
+        "message": "Orders that have not been delivered cannot be refunded; cancel them instead",
+        "effective_date": null,
+        "quote": "Orders that have not been delivered cannot be refunded; cancel them instead."
+      },
+      {
+        "id": "no_refund_under_fraud_review",
+        "action": "issue_refund",
+        "when": "params.order_id.customer.fraud_flag",
+        "then": "deny",
+        "message": "The customer's account is flagged for fraud review",
+        "effective_date": null,
+        "quote": "Refunds are not issued to customers whose account is flagged for fraud review."
+      },
+      {
+        "id": "changed_mind_within_30_days",
+        "action": "issue_refund",
+        "when": "params.reason == 'changed_mind' and params.order_id.days_since_delivery > 30",
+        "then": "deny",
+        "message": "Change-of-mind refunds are only possible within 30 days of delivery",
+        "effective_date": null,
+        "quote": "When the reason is that the customer changed their mind, a refund is only possible within 30 days of delivery."
+      },
+      {
+        "id": "close_needs_customer_confirmation",
+        "action": "close_account",
+        "when": "not params.confirmed_by_customer",
+        "then": "deny",
+        "message": "The customer must confirm the request in this conversation",
+        "effective_date": null,
+        "quote": "An account may only be closed after the customer has confirmed the request in the same conversation."
+      },
+      {
+        "id": "no_close_with_open_order",
+        "action": "close_account",
+        "when": "params.customer_id.open_orders > 0",
+        "then": "deny",
+        "message": "An account with an open order may not be closed",
+        "effective_date": null,
+        "quote": "An account with an open order may not be closed."
+      },
+      {
+        "id": "close_business_needs_team_lead",
+        "action": "close_account",
+        "when": "params.customer_id.segment == 'business'",
+        "then": {
+          "require_approval": "team_lead"
+        },
+        "message": "Closing a business account needs a team lead's approval",
+        "effective_date": null,
+        "quote": "Closing the account of a business customer must be approved by a team lead."
+      }
+    ],
+    "facts": [],
+    "roles": []
+  }
+}

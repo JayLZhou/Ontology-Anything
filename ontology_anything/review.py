@@ -49,6 +49,9 @@ def render_review(draft: Draft) -> str:
     for kind in ("object_type", "role", "action", "rule", "fact"):
         out.append(f"| {kind} | {count(kind, 'proposed')} | {count(kind, 'unverified')} | {count(kind, 'invalid')} |")
     out += ["", f"Conflicts to resolve: **{len(draft.conflicts)}**", ""]
+    if draft.pending:
+        out += [f"> **Incomplete draft**: {len(draft.pending)} model answer(s) are still missing: "
+                + ", ".join(f"`{k}`" for k in draft.pending), ""]
 
     if draft.conflicts:
         out += ["## Conflicts", ""]
@@ -67,7 +70,7 @@ def render_review(draft: Draft) -> str:
     out += ["## Object types", ""]
     for name, ot in onto["object_types"].items():
         label = f" ({ot['label']})" if ot.get("label") else ""
-        src = items.get(f"object_type:{name}", {}).get("sources", [{}])
+        src = items.get(f"object_type:{name}", {}).get("sources") or [{}]
         where = src[0].get("table") or src[0].get("doc") or "?"
         out.append(f"- **{name}**{label} -- key `{ot['primary_key']}`, from `{where}`")
         props = ", ".join(
@@ -95,6 +98,9 @@ def render_review(draft: Draft) -> str:
         )
         out.append(f"- parameters: {params or '(none)'}")
         out.append(f"- allowed roles: {', '.join(spec.get('allowed_roles') or ['any'])}")
+        for src in (item or {}).get("sources", []):
+            if src.get("tools"):
+                out.append(f"- from the tool `{src.get('tool')}` in `{src['tools']}`")
         for err in (item or {}).get("errors", []):
             out.append(f"- error: {err}")
         for rule in spec.get("rules", []):
@@ -144,6 +150,9 @@ def approve(
     include_unverified: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
     """Return ``(ontology, seed, log)``; raises :class:`ReviewError` if unresolved."""
+    if draft.pending:
+        raise ReviewError(f"the draft is incomplete: {len(draft.pending)} model answer(s) are still missing "
+                          f"({', '.join(draft.pending[:5])}{', ...' if len(draft.pending) > 5 else ''})")
     resolutions = dict(resolutions or {})
     drop_set = set(drop or [])
     log: list[str] = []

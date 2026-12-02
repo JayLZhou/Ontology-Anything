@@ -1,0 +1,92 @@
+# What must happen, taken from the documents -- not from the generated ontology.
+# `ontology-anything gate` runs these and requires every approved rule to fire at least once.
+
+- name: 小额采购无需审批
+  action: submit_purchase_order
+  actor: alice
+  role: employee
+  today: 2026-11-24
+  params: {title: 打印纸, amount: 4200, supplier: S-005}
+  expect: {status: allowed}
+
+- name: 超过 1 万元须部门经理审批
+  action: submit_purchase_order
+  actor: alice
+  role: employee
+  today: 2026-11-24
+  params: {title: 交换机, amount: 23800, supplier: S-002}
+  expect: {status: needs_approval, approvals: [dept_manager]}
+
+- name: 新规生效前，4 万元只需部门经理
+  action: submit_purchase_order
+  actor: alice
+  role: employee
+  today: 2026-11-30
+  params: {title: 服务器, amount: 40000, supplier: S-002}
+  expect: {status: needs_approval, approvals: [dept_manager]}
+
+- name: 新规生效前，超过 5 万元须财务总监
+  action: submit_purchase_order
+  actor: alice
+  role: employee
+  today: 2026-11-30
+  params: {title: 年度物流服务, amount: 62000, supplier: S-006}
+  expect: {status: needs_approval, approvals: [cfo, dept_manager], rules: [cfo_over_50k]}
+
+- name: 12 月 1 日起，超过 3 万元须财务总监
+  action: submit_purchase_order
+  actor: alice
+  role: employee
+  today: 2026-12-01
+  params: {title: 服务器, amount: 40000, supplier: S-002}
+  expect: {status: needs_approval, approvals: [cfo, dept_manager], rules: [cfo_over_30k]}
+
+- name: 不得向黑名单供应商采购（通知拉黑的 S-003）
+  action: submit_purchase_order
+  actor: alice
+  role: employee
+  today: 2026-11-24
+  params: {title: 电容, amount: 3000, supplier: S-003}
+  expect: {status: denied, rules: [no_blacklisted_supplier]}
+
+- name: 申请人可以取消本人已批准、未付款的采购单
+  action: cancel_purchase_order
+  actor: dave
+  role: employee
+  params: {po: PO-0002}
+  expect: {status: allowed}
+
+- name: 已付款的采购单不得取消
+  action: cancel_purchase_order
+  actor: alice
+  role: employee
+  params: {po: PO-0001}
+  expect: {status: denied, rules: [cancel_only_before_payment]}
+
+- name: 不能取消他人提交的采购单
+  action: cancel_purchase_order
+  actor: alice
+  role: employee
+  params: {po: PO-0002}
+  expect: {status: denied, rules: [cancel_own_or_cfo]}
+
+- name: 财务总监可以取消任何未付款的采购单
+  action: cancel_purchase_order
+  actor: carol
+  role: cfo
+  params: {po: PO-0002}
+  expect: {status: allowed}
+
+- name: 财务总监可将供应商列入黑名单
+  action: blacklist_supplier
+  actor: carol
+  role: cfo
+  params: {supplier: S-006}
+  expect: {status: allowed}
+
+- name: 普通员工无权拉黑供应商
+  action: blacklist_supplier
+  actor: alice
+  role: employee
+  params: {supplier: S-006}
+  expect: {status: denied}

@@ -28,7 +28,7 @@ from nano_onto.schema import PRIMITIVE_TYPES
 
 from . import prompts
 from .documents import Corpus, looks_normative, normalize_date
-from .llm import LLM, LLMError, parse_json
+from .llm import LLM, LLMError, PendingAnswer, parse_json
 from .tables import infer_tables
 
 Progress = Callable[[str], None]
@@ -44,6 +44,7 @@ class Draft:
     conflicts: list[dict[str, Any]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     documents: dict[str, dict[str, Any]] = field(default_factory=dict)
+    pending: list[str] = field(default_factory=list)  # model calls still waiting for an answer
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -100,6 +101,8 @@ def _ask(llm: LLM, key: str, system: str, user: str) -> tuple[dict[str, Any], st
     """The model's answer as a dict, plus a note when it could not be used."""
     try:
         data = parse_json(llm.complete(key, system, user))
+    except PendingAnswer:
+        return {}, None  # the client has noted it in ``llm.pending``; the build stops after this batch
     except LLMError as exc:
         return {}, f"LLM call {key} failed: {exc}"
     if not isinstance(data, dict):
@@ -152,6 +155,26 @@ def build(
     documents = {d.doc_id: {"meta": d.meta, "chunks": len(d.chunks)} for d in corpus.documents}
     doc_text = {d.doc_id: d.text for d in corpus.documents}
 
+    # tools the agent already has become actions; rules found in the documents attach to them
+    for tool in corpus.tools:
+        name = _snake(tool.name)
+        if name in actions:
+            notes.append(f"tool {tool.name} ({tool.source}) is defined twice; kept the first")
+            continue
+        actions[name] = {
+            "label": None,
+            "description": tool.description or None,
+            "allowed_roles": None,
+            "parameters": _tool_parameters(tool, object_types, notes),
+            "effects": [],
+            "_sources": [{"tools": tool.source, "tool": tool.name}],
+        }
+    if corpus.tools:
+        say(f"tools: {len(actions)} actions from {len({t.source for t in corpus.tools})} file(s)")
+
+    def waiting() -> list[str]:
+        return [p["key"] if isinstance(p, dict) else str(p) for p in getattr(llm, "pending", None) or []]
+
     if llm is not None and corpus.documents:
         # 2. enrich -----------------------------------------------------
         excerpts = [(d.doc_id, d.text[:2000]) for d in corpus.documents[:12]]
@@ -159,10 +182,12 @@ def build(
         if problem:
             notes.append(problem)
         _apply_enrichment(data, object_types, roles, items, notes)
-        say(f"enrich: {len(roles)} roles, {len(object_types)} object types")
+        if not waiting():
+            say(f"enrich: {len(roles)} roles, {len(object_types)} object types")
 
         # 3. extract ----------------------------------------------------
-        jobs = [(doc, chunk) for doc in corpus.documents for chunk in doc.chunks]
+        # extraction prompts depend on the enrichment answer, so they wait for it
+        jobs = [] if waiting() else [(doc, chunk) for doc in corpus.documents for chunk in doc.chunks]
         if skip_irrelevant:
             skipped = [chunk.key for _, chunk in jobs if not looks_normative(chunk.text)]
             jobs = [(doc, chunk) for doc, chunk in jobs if looks_normative(chunk.text)]
@@ -174,7 +199,11 @@ def build(
             for start in range(0, len(jobs), workers):
                 batch = jobs[start:start + workers]
                 # every call of a batch gets the same view of what is known so far
-                known = {n: list(a.get("parameters", {})) for n, a in actions.items()}
+                known = {
+                    n: {p: (s.get("object_type") or s.get("type", "string")) if isinstance(s, dict) else "string"
+                        for p, s in a.get("parameters", {}).items()}
+                    for n, a in actions.items()
+                }
                 role_list = [dict(r) for r in roles.values()]
                 calls = [
                     (f"extract:{chunk.key}",
@@ -187,8 +216,10 @@ def build(
                     if problem:
                         notes.append(problem)
                     _collect(data, doc, roles, actions, rules, facts, notes)
-                    if last_chunk[doc.doc_id] == chunk.key:
+                    if last_chunk[doc.doc_id] == chunk.key and not waiting():
                         say(f"extract: {doc.doc_id}" + (f" ({len(doc.chunks)} chunks)" if len(doc.chunks) > 1 else ""))
+                if waiting():
+                    break  # later prompts depend on these answers
         finally:
             if pool:
                 pool.shutdown(wait=True, cancel_futures=True)
@@ -255,6 +286,7 @@ def build(
         conflicts=conflicts,
         notes=notes,
         documents=documents,
+        pending=waiting(),
     )
 
 
@@ -266,6 +298,8 @@ def _item(kind: str, sources: list[dict[str, Any]], doc_text: dict[str, str]) ->
             src["verified"] = quote_found(src.get("quote"), doc_text.get(src["doc"], ""))
         checked.append(src)
     verified = any(s.get("verified") for s in checked)
+    if kind == "action" and any("tools" in s for s in checked):  # a tool definition is evidence in itself
+        return {"kind": kind, "status": "proposed", "sources": checked, "errors": []}
     if kind == "role":  # roles are names, not claims; keep them even without a verbatim quote
         return {"kind": kind, "status": "proposed", "sources": checked, "errors": [], "verified": verified}
     return {
@@ -274,6 +308,41 @@ def _item(kind: str, sources: list[dict[str, Any]], doc_text: dict[str, str]) ->
         "sources": checked,
         "errors": [] if verified else ["quote not found verbatim in the source document"],
     }
+
+
+_JSON_TYPES = {"string": "string", "number": "number", "integer": "integer", "boolean": "boolean"}
+
+
+def _tool_parameters(tool: Any, object_types: dict[str, Any], notes: list[str]) -> dict[str, Any]:
+    """JSON-schema arguments -> nano-onto parameters, keeping the tool's own argument names."""
+    keys = {ot["primary_key"]: name for name, ot in object_types.items()}
+    required = set(_list(tool.parameters.get("required")))
+    params: dict[str, Any] = {}
+    for pname, schema in _dict(tool.parameters.get("properties")).items():
+        schema = _dict(schema)
+        kind = schema.get("type")
+        if isinstance(kind, list):  # ["string", "null"]
+            kind = next((k for k in kind if k != "null"), None)
+        spec: dict[str, Any] = {}
+        if pname in keys and kind in ("string", "integer", None):
+            # an argument named like a primary key refers to that object, so rules can follow it
+            spec = {"type": "object_ref", "object_type": keys[pname]}
+            notes.append(f"tool {tool.name}: argument {pname} refers to {keys[pname]}")
+        elif kind == "string" and schema.get("format") == "date":
+            spec = {"type": "date"}
+        elif kind in _JSON_TYPES:
+            spec = {"type": _JSON_TYPES[kind]}
+            if kind == "string" and isinstance(schema.get("enum"), list) and all(isinstance(v, str) for v in schema["enum"]):
+                spec["enum"] = schema["enum"]
+        else:
+            spec = {"type": "string"}
+            notes.append(f"tool {tool.name}: argument {pname} is {kind or 'untyped'}; treated as text, rules cannot look inside it")
+        if pname in required:
+            spec["required"] = True
+        if _text(schema.get("description")):
+            spec["description"] = schema["description"]
+        params[str(pname)] = spec
+    return params
 
 
 def _apply_enrichment(data, object_types, roles, items, notes) -> None:
@@ -335,13 +404,21 @@ def _collect(data, doc, roles, actions, rules, facts, notes) -> None:
             for p, spec in _dict(action.get("parameters")).items()
             if isinstance(spec, (str, dict))
         }
-        if name in actions:
-            actions[name]["_sources"].append(source)
-            if params and params != actions[name].get("parameters"):
-                notes.append(f"action {name}: {doc.doc_id} describes different parameters; kept the first")
-            continue
         allowed = action.get("allowed_roles")
         allowed = [allowed] if isinstance(allowed, str) else _list(allowed)
+        if name in actions:
+            known = actions[name]
+            known["_sources"].append(source)
+            from_tool = any("tools" in s for s in known["_sources"])
+            if params and params != known.get("parameters") and not from_tool:
+                notes.append(f"action {name}: {doc.doc_id} describes different parameters; kept the first")
+            # a later description may add what the first one (or a bare tool definition) did not say
+            for field_name, value in (("label", _text(action.get("label"))),
+                                      ("description", _text(action.get("description"))),
+                                      ("allowed_roles", [_snake(r) for r in allowed if _text(r)] or None)):
+                if value and not known.get(field_name):
+                    known[field_name] = value
+            continue
         actions[name] = {
             "label": _text(action.get("label")),
             "description": _text(action.get("description")),

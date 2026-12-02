@@ -1,0 +1,61 @@
+# Ontology-Anything
+
+> Build the ontology layer for an agent -- object types, links, roles and rule-checked actions --
+> from policies, SOPs, contracts, spreadsheets and existing tool definitions. You (the coding
+> agent) read the documents and write the rules; the tool verifies every quote, compiles every
+> rule against the schema, and decides when the work is done. Output runs on nano-onto.
+
+## Install
+
+    pip install git+https://github.com/JayLZhou/Ontology-Anything
+    ontology-anything setup      # skill + MCP entry for this project
+    ontology-anything doctor     # checks the installation, prints the fix for each gap
+
+Python 3.10+. No API key is needed when a coding agent drives it.
+
+## Workflow
+
+1. `ontology-anything go <files or folders> -o onto-out`
+   Inputs may mix documents (.md .txt .pdf .docx .html), tables (.csv .tsv .xlsx) and tool
+   definitions (.json: OpenAI, Anthropic or MCP layout). Prints a stage and writes
+   `onto-out/TASK.md`.
+2. Stage `waiting_for_answers`: for each listed task, read `onto-out/tasks/<task>.md` and write
+   one JSON object to `onto-out/answers/<task>.json`. Quotes must be verbatim from the document
+   in the task. Run `ontology-anything go -o onto-out` again. Repeat until the stage changes.
+3. Stage `review`: read `onto-out/TASK.md` and `onto-out/review.md`.
+   - Fix invalid / unverified items in the answer files and run `go` again, or drop them on
+     purpose: `ontology-anything approve onto-out --drop rule:<id>`.
+   - Decide conflicts: `ontology-anything approve onto-out --resolve C1=schedule` or
+     `--resolve C1=keep:<rule id>`. Ask the user when the documents do not settle it.
+   - Write `onto-out/scenarios.yaml`: requests and their expected outcome, taken from the
+     documents. Every approved rule must fire in at least one scenario.
+4. `ontology-anything gate onto-out` -- exit code 0 means done. Do not report success before.
+5. Run it: `nano-onto init --schema onto-out/ontology.yaml --db onto-out/nano_onto.db --seed onto-out/seed.json`
+   then `nano-onto serve-mcp --schema onto-out/ontology.yaml --db onto-out/nano_onto.db --actor <id> --role <role>`.
+
+## Commands
+
+- `go [inputs] -o <out>`: one turn of the loop. `--workers N`, `--chunk-size N`, `--skip-irrelevant`, `--today YYYY-MM-DD`, `--accept-stale`, `--json`.
+- `approve <out>`: `--resolve ID=keep:<rule>|schedule|suggested`, `--accept-suggestions`, `--drop <item id>`, `--include-unverified`, `--reset`. Decisions accumulate.
+- `gate <out>`: checks answers, inputs, nothing left out silently, decisions, approved files, scenarios, rule coverage. `--json`.
+- `build <inputs> -o <out> --llm openai|record:<file>|replay:<file>|none`: one pass with a model API instead of an agent.
+- `selftest`: plants broken ontologies and checks each is refused.
+- `setup [dir] [--global]`, `doctor [dir]`, `mcp`, `demo`.
+
+## MCP tools
+
+`go`, `answer` (saves the answer to a task), `approve`, `gate`, `selftest`. Start with `ontology-anything mcp`.
+
+## Answer format
+
+See the task file: it contains the exact JSON layout. Rule conditions use nano-onto expressions:
+`params.<parameter>`, `actor.id`, `actor.role`, properties and links of object parameters
+(`params.order.customer.fraud_flag`), `and or not`, comparisons, `today()`. Outcomes: `"deny"`,
+`"warn"`, `{"require_approval": "<role id>"}`.
+
+## More
+
+- Skill: https://github.com/JayLZhou/Ontology-Anything/blob/main/skills/ontology-anything/SKILL.md
+- Agents and setup: https://github.com/JayLZhou/Ontology-Anything/blob/main/docs/agents.md
+- Review and approval: https://github.com/JayLZhou/Ontology-Anything/blob/main/docs/review_and_approval.md
+- Models and record/replay: https://github.com/JayLZhou/Ontology-Anything/blob/main/docs/llm_backends.md

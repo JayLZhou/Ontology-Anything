@@ -1,0 +1,9 @@
+order_id,customer_id,total,status,days_since_delivery
+O-5001,C-101,89.00,delivered,4
+O-5002,C-101,340.00,delivered,12
+O-5003,C-102,59.90,shipped,0
+O-5004,C-103,1200.00,delivered,45
+O-5005,C-104,150.00,delivered,9
+O-5006,C-105,75.50,delivered,2
+O-5007,C-106,410.00,processing,0
+O-5008,C-102,130.00,delivered,38

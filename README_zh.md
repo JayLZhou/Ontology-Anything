@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🧬 Ontology-Anything: 文档进，可执行本体出
+# 🧬 Ontology-Anything: 任何 Agent 的本体层
 
 <p>
   <a href="https://github.com/JayLZhou/Ontology-Anything"><img src="https://img.shields.io/badge/🔥Project-Page-00d9ff?style=for-the-badge&logo=github&logoColor=white&labelColor=1a1a2e"></a>
@@ -17,7 +17,7 @@
   <a href="README.md"><img src="https://img.shields.io/badge/🇺🇸English-1a1a2e?style=for-the-badge"></a>
 </p>
 
-**制度、SOP、合同、表格 → 对象类型、关系、角色和带规则校验的动作。**<br>每条规则都有逐字原文引用，文件之间的冲突全部标出，人工批准前不生效。
+**制度文件、表格和 agent 自己的工具 → 对象类型、关系、角色和带规则校验的动作。**<br>由你的 coding agent 读文档、写规则；每条引用都会核对，每条规则都会编译，gate 通过才算完成。
 
 <a href="#-快速开始"><img src="https://img.shields.io/badge/Quick%20Start-立即开始-00d9ff?style=for-the-badge&logo=rocket&logoColor=white&labelColor=1a1a2e"></a>
 
@@ -25,7 +25,71 @@
 
 ---
 
+## 🤖 为你的 agent 构建本体层
+
+把下面这段话贴给你的 coding agent：
+
+```text
+用 pip install git+https://github.com/JayLZhou/Ontology-Anything 安装 Ontology-Anything，然后运行 ontology-anything setup。运行 ontology-anything go <我的制度文件、表格和 tools.json> -o onto-out，完成它列出的任务，一直做到 ontology-anything gate onto-out 通过为止。
+```
+
+或者自己动手：
+
+```bash
+pip install git+https://github.com/JayLZhou/Ontology-Anything
+ontology-anything setup     # 为当前项目里的 agent 安装 skill 和 MCP 配置
+ontology-anything doctor    # 检查安装情况，并给出每个缺口的修复办法
+ontology-anything selftest  # 故意造 10 个有问题的本体，检查是否都被拒绝
+```
+
+> [!TIP]
+> **给 agent：** 安装步骤、全部命令和工作流程见 [llms.txt](llms.txt)。
+
+**你的 agent 就是模型。** `go` 把每一次模型调用变成一个任务文件，里面是完整的提示词——schema、目前已知的角色和动作、文档的一个片段。agent 把回答写成 JSON 文件，再运行一次 `go`。不需要 API Key。agent 写的内容和任何模型的输出一样要过检查：引用与原文逐字比对，规则在 schema 上编译。
+
+**输入工具定义，输出带规则的动作。** 把 agent 已有的工具定义（OpenAI、Anthropic 或 MCP 格式的 `tools.json`）和制度文件放在一起。每个工具成为一个动作，参数名保持不变，文档里找到的规则直接挂到它上面。`order_id` 会成为对订单的引用，所以规则可以写 `params.order_id.customer.fraud_flag`。运行时，agent 在调用真实工具之前先问 nano-onto。
+
+**什么才算完成。** 看行为，而不是看草稿"像不像"。`gate` 只有在以下条件全部满足时才通过：没有缺失的回答；源文件自构建以来没有变化；每个冲突都有决定；没有任何 invalid 或 unverified 的条目被悄悄丢掉；已批准的文件与这些决定的产物完全一致——并且 `scenarios.yaml` 里的每个场景都按预期运行，**每条已批准的规则至少在一个场景中被触发**。没人测过的规则不算完成。
+
+**决定由你来做。** 两份文件给出不同的限额，这是业务决定：`approve --resolve C1=schedule` 或 `keep:<规则>`。决定记录在 `decisions.json` 里，多次运行会累积；它所针对的冲突一旦发生变化，旧决定就不再生效。
+
+```bash
+ontology-anything go ./制度 ./导出数据 ./tools.json -o onto-out   # 阶段：waiting_for_answers → review → done
+ontology-anything approve onto-out --resolve C1=schedule
+ontology-anything gate onto-out                                   # 退出码 0 = 完成
+```
+
+### 现状
+
+| 路径 | 状态 | 验证依据 |
+|---|---|---|
+| agent 通过命令行驱动 `go` 循环 | 端到端跑通 | [`examples/support_agent`](examples/support_agent)：由 Claude 通过 `go` 写出全部回答和场景；9 条规则第一轮全部通过引用核对和编译，14 个场景，gate 通过 |
+| 回放录制的回答 | 已测试 | 两个示例，CI 中运行 |
+| `gate` 拒绝故意植入的错误 | 已测试 | `selftest`：10/10 |
+| `setup`、`doctor`、MCP 服务 | 已测试 | 本仓库的测试（写出文件、通过 stdio 交换 JSON-RPC） |
+| skill / MCP 工具在 Claude Code、Cursor、Codex 内实际加载 | 尚未验证 | |
+| Claude Code 插件安装 | 尚未验证 | |
+| 模型 API（`build --llm openai`） | 仅用本地桩服务测试 | 还没有对真实接口跑过 |
+
+**端到端跑通**指由真实的 agent 在它没见过的文件上完成；**已测试**指被本仓库的测试覆盖。详见 [docs/agents.md](docs/agents.md)（英文）。
+
+### 命令
+
+| 命令 | 作用 |
+|---|---|
+| `ontology-anything go [输入] -o <out>` | 循环的一轮：在已有回答允许的范围内构建，列出待办任务或未通过的检查，写出 `TASK.md` |
+| `ontology-anything approve <out>` | 记录决定（`--resolve`、`--drop`、`--include-unverified`、`--reset`），写出 `ontology.yaml` 和 `seed.json` |
+| `ontology-anything gate <out>` | "完成"的定义 |
+| `ontology-anything build <输入> -o <out>` | 同一条流水线，用模型 API、录制文件或不用模型，一次跑完 |
+| `ontology-anything selftest` | 在临时目录里植入有问题的本体，检查 `gate` 是否逐个拒绝 |
+| `ontology-anything demo` | 自带的采购示例，从文档一直到 gate 通过 |
+| `ontology-anything setup` / `doctor` / `mcp` | 为 agent 安装、检查安装、MCP 服务 |
+
+---
+
 ## 🎉 最新动态
+
+- [X] [2026.12] 🎯 v0.3.0：**agent 驱动的构建**——`go` 把每次模型调用作为任务交给你的 coding agent（不需要 API Key），`gate` 用场景和规则覆盖率定义"完成"，`selftest` 检验检查本身；**工具定义**（OpenAI / Anthropic / MCP）成为可挂规则的动作；提供 skill、MCP 服务、Claude Code 插件、`setup` 和 `doctor`。
 
 - [X] [2026.11] 🎯 v0.2.0：支持**文档内的表格**（Markdown、DOCX、HTML），表格原位保留，记录清单类的表格直接作为数据；**长语料**支持并发抽取、可续跑的磁盘缓存、自动重试，以及可选的"无规则分块"过滤。
 - [X] [2026.11] 🎯 Ontology-Anything v0.1.0 发布：表格 + 文档 → 经人工审核的可执行本体，自带无需 API Key 的 demo。
@@ -46,7 +110,10 @@
 
 ### 🎯 核心特性
 
-- **🔄 端到端流程** - 从一个混合文件夹到 agent 可以直接使用的本体，只需两条命令：`build` 和 `approve`
+- **🤖 agent 驱动，不需要 API Key** - 你的 coding agent 就是模型：`go` 发任务，agent 作答，它写的每一项都要过同样的检查
+- **🚦 明确的"完成"定义** - 只有当没有任何条目被悄悄丢掉、且每条已批准的规则都在你依据文档写的场景中被触发时，`gate` 才通过
+- **🧰 工具定义作为输入** - agent 已有的工具成为动作；文档里的规则挂到它们上面，在调用工具之前强制执行
+- **🔄 端到端流程** - 从一个混合文件夹到 agent 可以直接使用的本体：`go`（或 `build`）、`approve`、`gate`
 - **📑 抽规则，而不只是事实** - 抽取带参数、允许角色和效果的类型化动作，并由 `deny` / `warn` / `require_approval` 规则把关
 - **🔍 逐字溯源** - 每条规则和事实都附带所依据的原句；原文中找不到的引用标为 UNVERIFIED，默认不采纳
 - **🧪 编译检查** - 每个动作和规则都由 nano-onto 在推断出的 schema 上编译；引用不存在字段的规则判为 INVALID
@@ -167,16 +234,38 @@ approved: 2 object types, 3 actions, 6 rules
   2026-11-24: 40000 元采购 -> pending_approval ['dept_manager']
   2026-12-02: 40000 元采购 -> pending_approval ['cfo', 'dept_manager']
   向 S-003（通知里拉黑的供应商）采购 -> denied: 不得向黑名单供应商采购
+
+== 5. gate: is it done? (expected to refuse: two items were left out without a decision)
+  [pass] answers
+  [pass] inputs
+  [FAIL] nothing left out silently
+         rule:no_purchase_from_suspended is invalid (...): fix the answer it came from, or drop it on purpose ...
+         rule:warn_rating_c is unverified (...): fix the answer it came from, or drop it on purpose ...
+  [pass] decisions
+  [pass] approved files
+  [pass] scenarios
+  [pass] rule coverage
+gate: not passed
+
+== 6. drop the two bad rules on purpose, then gate again
+  reusing earlier decisions: C1=schedule  (--reset to start over)
+  dropped rule:no_purchase_from_suspended (by request)
+  dropped rule:warn_rating_c (by request)
+approved: 2 object types, 3 actions, 6 rules
+  [pass] answers ... [pass] rule coverage
+gate: PASSED
 ```
 
-（输出有删节。加 `--out demo-out` 可以保留 `review.md`、`ontology.yaml` 和 `seed.json`。）
+（输出有删节。加 `--out demo-out` 可以保留 `review.md`、`ontology.yaml`、`seed.json` 和 `gate.json`。）
 
 也就是说：
 
 1. 发现 5 万 vs 3 万的冲突，建议 `schedule`；
 2. 不解决冲突就拒绝批准；
 3. 批准后自动剔除编造的和编译不过的规则，并把"S-003 拉黑"应用到数据上；
-4. 交给 nano-onto 运行：11 月 24 日 4 万元采购只需部门经理批；12 月 2 日起还需财务总监；向 S-003 下单直接被拒。
+4. 交给 nano-onto 运行：11 月 24 日 4 万元采购只需部门经理批；12 月 2 日起还需财务总监；向 S-003 下单直接被拒；
+5. `gate` 先拒绝：有两条规则被剔除却没有明确的决定；
+6. 明确 `--drop` 这两条之后，`gate` 通过——12 个场景全部符合预期，每条规则都被触发过。
 
 ### 使用示例
 
@@ -302,6 +391,7 @@ print(schema.object_types, schema.link_types)
 
 `examples/` 目录包含：
 
+- **`support_agent/`**：一个 agent 场景——两个工具（`issue_refund`、`close_account`）、一份退款政策、一份后发通知和两张 CSV。录制的回答和 14 个场景是由 coding agent 通过 `go` 写出来的；回放命令：`ontology-anything go examples/support_agent -o out --llm replay:examples/support_agent/cassette.json --today 2026-06-20`
 - **`procurement_example.py`**：用 Python API 走完整流程——加载、构建、审核、批准，再用 nano-onto 执行动作。加 `--live` 则调用真实模型而不是回放
 - **`tables_only_example.py`**：只凭表格能推断出什么；可以传入自己的文件或文件夹
 - **`custom_llm_example.py`**：给模型客户端加上日志和磁盘缓存
@@ -360,6 +450,9 @@ OA_WORKERS=8                                 # 可选，`build --workers` 的默
 | `--accept-suggestions` | 对所有冲突采用建议 |
 | `--drop <条目 id>` | 剔除某一条：`rule:…`、`action:…`、`fact:…`、`role:…`、`object_type:…` |
 | `--include-unverified` | 保留引用未能匹配的条目（比如 OCR 有噪声），请先人工读过 |
+| `--reset` | 忘掉之前 `approve` 记录的决定 |
+
+决定保存在 `decisions.json` 里，每次运行都会在此基础上追加，所以单独运行 `approve out` 会重新应用之前的决定。
 
 ### 解析器配置
 
@@ -375,6 +468,12 @@ OA_WORKERS=8                                 # 可选，`build --workers` 的默
 | `ontology.draft.yaml` | `build` | 未批准的本体，便于 diff |
 | `ontology.yaml`、`seed.json` | `approve` | nano-onto 加载的内容 |
 | `approval.log` | `approve` | 保留、剔除、排期、应用了什么 |
+| `decisions.json` | `approve` | 决定本身，供之后的运行和 `gate` 复用 |
+| `project.json` | `go`、`build` | 输入、选项，以及每个源文件的指纹 |
+| `tasks/`、`answers/` | `go` / 你的 agent | agent 模式下，每次模型调用对应一个提示词和一个回答 |
+| `TASK.md` | `go`、`gate` | 还剩什么要做，始终是最新的 |
+| `scenarios.yaml` | 你或你的 agent | 请求及其预期结果，由 `gate` 运行 |
+| `gate.json` | `gate` | 每项检查及其发现 |
 
 ---
 
@@ -392,6 +491,10 @@ OA_WORKERS=8                                 # 可选，`build --workers` 的默
 
 - **分隔文本** - `.csv`（自动识别逗号、分号或制表符）、`.tsv`
 - **Excel** - `.xlsx`、`.xlsm`；每个工作表一个对象类型（需要 `[office]`）
+
+### 工具定义
+
+- **`.json`** - OpenAI（`function`）、Anthropic（`input_schema`）或 MCP（`inputSchema`）格式的工具列表；其他 JSON 文件会被跳过并列在备注里
 - **文档内的表格** - Markdown 表格、DOCX 表格、HTML `<table>`，以及 Docling 导出的表格
 
 ### 抽取的内容
@@ -408,6 +511,8 @@ OA_WORKERS=8                                 # 可选，`build --workers` 的默
 
 ## ⚠️ 目前的局限
 
+- skill、MCP 工具和插件还没有在真实的 agent 客户端里加载验证过，也还没有对真实的模型 API 跑过构建；见[现状](#现状)。
+- 规则覆盖率指每条规则在某个场景中*被触发*，并不能证明阈值是对的；这取决于场景是否真的依据文档来写。
 - 默认情况下，每份文档的每个分块都会发给模型一次。缓存让重建很便宜，`--skip-irrelevant` 可以去掉没有规则措辞的分块，但还没有"按动作检索相关分块"（见路线图）。
 - `--workers` 大于 1 时，同一批内的分块无法复用彼此的动作名；如果很多文档描述的是同一个操作，可能产生重复的动作。
 - PDF 里的表格需要 `--parser docling`；DOCX 和 HTML 表格中的合并单元格会被展平。
@@ -417,6 +522,7 @@ OA_WORKERS=8                                 # 可选，`build --workers` 的默
 
 ## 🗺️ 路线图
 
+- [x] agent 驱动的构建、带场景和规则覆盖率的 `gate`、工具定义作为输入
 - [x] 文档内的表格（Markdown、DOCX、HTML）：既作为规则文本，也作为数据
 - [x] 长语料：并发抽取、可续跑的回答缓存、重试、可选的分块过滤
 - [ ] 长文档：按动作检索相关片段，而不是逐块全扫
@@ -454,6 +560,12 @@ OA_WORKERS=8                                 # 可选，`build --workers` 的默
         <a href="https://github.com/JayLZhou/nano-ontology">
           <b>⚡ nano-onto</b><br>
           <sub>可执行本体运行时，<br>本项目的产物在其上运行</sub>
+        </a>
+      </td>
+      <td align="center">
+        <a href="https://github.com/erkamyaman/rust-anything">
+          <b>🦀 rust-anything</b><br>
+          <sub>agent 循环和 gate<br>借鉴自它</sub>
         </a>
       </td>
       <td align="center">

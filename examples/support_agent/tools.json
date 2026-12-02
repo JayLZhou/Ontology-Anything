@@ -1,0 +1,33 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "issue_refund",
+      "description": "Refund all or part of an order to the customer's original payment method.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "order_id": {"type": "string", "description": "The order to refund"},
+          "amount": {"type": "number", "description": "Amount to refund, in USD"},
+          "reason": {"type": "string", "enum": ["damaged", "late", "not_as_described", "changed_mind"]}
+        },
+        "required": ["order_id", "amount", "reason"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "close_account",
+      "description": "Permanently close a customer's account.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "customer_id": {"type": "string"},
+          "confirmed_by_customer": {"type": "boolean", "description": "The customer confirmed in this conversation"}
+        },
+        "required": ["customer_id", "confirmed_by_customer"]
+      }
+    }
+  }
+]

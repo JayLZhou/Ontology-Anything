@@ -20,6 +20,7 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -q
       - run: ontology-anything demo
+      - run: ontology-anything selftest
       - name: examples
         run: |
           python examples/procurement_example.py --out /tmp/procurement-out

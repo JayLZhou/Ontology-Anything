@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ontology-anything": {
+      "command": "ontology-anything",
+      "args": ["mcp"]
+    }
+  }
+}

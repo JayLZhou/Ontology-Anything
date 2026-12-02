@@ -1,0 +1,7 @@
+customer_id,name,segment,fraud_flag,open_orders
+C-101,Ana Ruiz,consumer,false,0
+C-102,Ben Okafor,consumer,false,1
+C-103,Northwind Traders,business,false,0
+C-104,Dee Lindqvist,consumer,false,0
+C-105,Farid Haddad,consumer,true,0
+C-106,Glacier Supply Co,business,false,2

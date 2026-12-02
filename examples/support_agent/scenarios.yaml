@@ -1,0 +1,109 @@
+# Expected outcomes are taken from docs/refund_policy.md and docs/notice_2026-07.md.
+
+- name: a small refund on a delivered order goes through
+  action: issue_refund
+  actor: sam
+  role: support_agent
+  today: 2026-06-20
+  params: {order_id: O-5001, amount: 40, reason: damaged}
+  expect: {status: allowed}
+
+- name: a refund may not exceed the order total
+  action: issue_refund
+  actor: sam
+  role: support_agent
+  today: 2026-06-20
+  params: {order_id: O-5001, amount: 120, reason: damaged}
+  expect: {status: denied, rules: [refund_not_over_order_total]}
+
+- name: before July, 150 USD needs no approval
+  action: issue_refund
+  actor: sam
+  role: support_agent
+  today: 2026-06-30
+  params: {order_id: O-5002, amount: 150, reason: late}
+  expect: {status: allowed}
+
+- name: before July, over 200 USD needs a team lead
+  action: issue_refund
+  actor: sam
+  role: support_agent
+  today: 2026-06-30
+  params: {order_id: O-5002, amount: 250, reason: late}
+  expect: {status: needs_approval, approvals: [team_lead], rules: [refund_over_200_needs_team_lead]}
+
+- name: from 1 July, over 100 USD needs a team lead
+  action: issue_refund
+  actor: sam
+  role: support_agent
+  today: 2026-07-01
+  params: {order_id: O-5002, amount: 150, reason: late}
+  expect: {status: needs_approval, approvals: [team_lead], rules: [refund_over_100_needs_team_lead]}
+
+- name: an order that has not been delivered cannot be refunded
+  action: issue_refund
+  actor: sam
+  role: support_agent
+  today: 2026-06-20
+  params: {order_id: O-5003, amount: 20, reason: late}
+  expect: {status: denied, rules: [undelivered_orders_not_refundable]}
+
+- name: no refund for a customer flagged in the data
+  action: issue_refund
+  actor: sam
+  role: support_agent
+  today: 2026-06-20
+  params: {order_id: O-5006, amount: 30, reason: damaged}
+  expect: {status: denied, rules: [no_refund_under_fraud_review]}
+
+- name: no refund for C-104, flagged by the notice
+  action: issue_refund
+  actor: sam
+  role: support_agent
+  today: 2026-06-20
+  params: {order_id: O-5005, amount: 30, reason: damaged}
+  expect: {status: denied, rules: [no_refund_under_fraud_review]}
+
+- name: changed mind after more than 30 days
+  action: issue_refund
+  actor: sam
+  role: support_agent
+  today: 2026-06-20
+  params: {order_id: O-5008, amount: 50, reason: changed_mind}
+  expect: {status: denied, rules: [changed_mind_within_30_days]}
+
+- name: a damaged item is still refundable after 30 days
+  action: issue_refund
+  actor: sam
+  role: support_agent
+  today: 2026-06-20
+  params: {order_id: O-5008, amount: 50, reason: damaged}
+  expect: {status: allowed}
+
+- name: closing a confirmed consumer account
+  action: close_account
+  actor: sam
+  role: support_agent
+  params: {customer_id: C-101, confirmed_by_customer: true}
+  expect: {status: allowed}
+
+- name: no closing without the customer's confirmation
+  action: close_account
+  actor: sam
+  role: support_agent
+  params: {customer_id: C-101, confirmed_by_customer: false}
+  expect: {status: denied, rules: [close_needs_customer_confirmation]}
+
+- name: no closing while an order is open
+  action: close_account
+  actor: sam
+  role: support_agent
+  params: {customer_id: C-102, confirmed_by_customer: true}
+  expect: {status: denied, rules: [no_close_with_open_order]}
+
+- name: closing a business account needs a team lead
+  action: close_account
+  actor: sam
+  role: support_agent
+  params: {customer_id: C-103, confirmed_by_customer: true}
+  expect: {status: needs_approval, approvals: [team_lead]}

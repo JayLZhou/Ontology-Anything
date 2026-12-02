@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ontology-anything"
-version = "0.2.0"
+version = "0.3.0"
 description = "Turn documents and tables into an executable ontology -- objects, links and rule-checked actions -- with provenance and human review."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -40,6 +40,9 @@ ontology-anything = "ontology_anything.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["ontology_anything*"]
+
+[tool.setuptools.package-data]
+ontology_anything = ["skill/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

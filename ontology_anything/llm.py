@@ -32,6 +32,10 @@ class LLMError(RuntimeError):
     pass
 
 
+class PendingAnswer(LLMError):
+    """The answer is not available yet (an agent has been asked to write it)."""
+
+
 class LLM(Protocol):
     def complete(self, key: str, system: str, user: str) -> str: ...
 

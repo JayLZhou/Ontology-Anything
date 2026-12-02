@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 from html.parser import HTMLParser
 from dataclasses import dataclass, field
@@ -23,6 +24,7 @@ from typing import Any
 
 TEXT_SUFFIXES = {".md", ".markdown", ".txt"}
 TABLE_SUFFIXES = {".csv", ".tsv", ".xlsx", ".xlsm"}
+TOOL_SUFFIXES = {".json"}
 RICH_SUFFIXES = {".pdf", ".docx", ".pptx", ".html", ".htm"}
 
 _DATE_RE = re.compile(r"(\d{4})\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})\s*日?")
@@ -62,10 +64,21 @@ class Table:
 
 
 @dataclass
+class Tool:
+    """A tool an agent already has: its name and JSON-schema parameters."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]  # JSON schema of the arguments object
+    source: str
+
+
+@dataclass
 class Corpus:
     root: Path
     documents: list[Document] = field(default_factory=list)
     tables: list[Table] = field(default_factory=list)
+    tools: list[Tool] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
@@ -78,8 +91,12 @@ def load_corpus(
     parser: str = "builtin",
     window: int = 6000,
     doc_tables: str = "auto",
+    exclude: str | Path | None = None,
 ) -> Corpus:
     """Load files and folders.
+
+    ``exclude`` is a folder to leave out, typically the output folder when it
+    sits inside an input folder.
 
     ``window`` is the chunk size in characters. ``doc_tables`` decides which
     tables found inside documents also become data tables: ``"auto"`` (those
@@ -102,6 +119,9 @@ def load_corpus(
             paths.append(p)
         else:
             raise FileNotFoundError(item)
+    if exclude is not None and Path(exclude).exists():
+        skip = Path(exclude).resolve()
+        paths = [p for p in paths if p != skip and skip not in p.parents]
     root = Path(_common_root(roots)) if roots else Path(".")
     corpus = Corpus(root=root)
     for path in paths:
@@ -110,6 +130,12 @@ def load_corpus(
         try:
             if suffix in TABLE_SUFFIXES:
                 corpus.tables.extend(_load_tables(path, rel))
+            elif suffix in TOOL_SUFFIXES:
+                tools = load_tools(path, rel)
+                if tools:
+                    corpus.tools.extend(tools)
+                else:
+                    corpus.skipped.append(f"{rel}: JSON file without tool definitions")
             elif suffix in TEXT_SUFFIXES | RICH_SUFFIXES:
                 text = (path.read_text(encoding="utf-8-sig") if suffix in TEXT_SUFFIXES
                         else _rich_text(path, parser))
@@ -122,6 +148,30 @@ def load_corpus(
         except ImportError as exc:
             corpus.skipped.append(f"{rel}: {exc}")
     return corpus
+
+
+def load_tools(path: Path, rel: str | None = None) -> list[Tool]:
+    """Tool definitions in the OpenAI, Anthropic or MCP layout; an empty list for any other JSON."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    if isinstance(data, dict):
+        data = data.get("tools") or data.get("functions") or [data]
+    tools = []
+    for entry in data if isinstance(data, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        if isinstance(entry.get("function"), dict):  # OpenAI: {"type": "function", "function": {...}}
+            entry = entry["function"]
+        schema = entry.get("parameters") or entry.get("input_schema") or entry.get("inputSchema") or {}
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip() or not isinstance(schema, dict):
+            continue
+        if not any(k in entry for k in ("parameters", "input_schema", "inputSchema", "description")):
+            continue
+        tools.append(Tool(name.strip(), str(entry.get("description") or ""), schema, rel or Path(path).name))
+    return tools
 
 
 def _adopt_doc_tables(corpus: Corpus, doc: Document, mode: str) -> None:
@@ -177,7 +227,7 @@ def normalize_date(text: str | None) -> str | None:
 def chunk_text(doc_id: str, text: str, window: int = 6000) -> list[Chunk]:
     """Greedy paragraph packing into windows of at most ``window`` characters."""
     chunks: list[Chunk] = []
-    spans = [(m.start(), m.end()) for m in re.finditer(r"\S(?:.*?\S)?(?=\n\s*\n|\Z)", text, re.S)]
+    spans = [(m.start(), m.end()) for m in re.finditer(r"\S(?:.*?\S)?(?=\n\s*\n|\s*\Z)", text, re.S)]
     if not spans:
         return chunks
     start, end = spans[0]

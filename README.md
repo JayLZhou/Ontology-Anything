@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🧬 Ontology-Anything: Documents In, Executable Ontology Out
+# 🧬 Ontology-Anything: The Ontology Layer for Any Agent
 
 <p>
   <a href="https://github.com/JayLZhou/Ontology-Anything"><img src="https://img.shields.io/badge/🔥Project-Page-00d9ff?style=for-the-badge&logo=github&logoColor=white&labelColor=1a1a2e"></a>
@@ -17,7 +17,7 @@
   <a href="README.md"><img src="https://img.shields.io/badge/🇺🇸English-1a1a2e?style=for-the-badge"></a>
 </p>
 
-**Policies, SOPs, contracts and spreadsheets → object types, links, roles and rule-checked actions.**<br>Every rule backed by a verbatim quote, every conflict surfaced, nothing live until a person approves it.
+**Policies, spreadsheets and your agent's own tools → object types, links, roles and rule-checked actions.**<br>Your coding agent reads the documents and writes the rules; every quote is verified, every rule compiled, and it is done only when the gate passes.
 
 <a href="#-quick-start"><img src="https://img.shields.io/badge/Quick%20Start-Get%20Started%20Now-00d9ff?style=for-the-badge&logo=rocket&logoColor=white&labelColor=1a1a2e"></a>
 
@@ -25,7 +25,71 @@
 
 ---
 
+## 🤖 Build the ontology layer for your agent
+
+Paste this into your coding agent:
+
+```text
+Install Ontology-Anything with pip install git+https://github.com/JayLZhou/Ontology-Anything, then run ontology-anything setup. Run ontology-anything go <my policies, spreadsheets and tools.json> -o onto-out, answer the tasks it lists, and keep going until ontology-anything gate onto-out passes.
+```
+
+Or drive it yourself:
+
+```bash
+pip install git+https://github.com/JayLZhou/Ontology-Anything
+ontology-anything setup     # skill + MCP entry for the agents in this project
+ontology-anything doctor    # checks the installation, with the fix for each gap
+ontology-anything selftest  # plants ten broken ontologies and checks each is refused
+```
+
+> [!TIP]
+> **Agents:** read [llms.txt](llms.txt) for the install steps, every command and the workflow.
+
+**Your agent is the model.** `go` turns each model call into a task file with the full prompt -- the schema, the roles and actions known so far, one piece of a document. The agent writes its answer as a JSON file and runs `go` again. No API key. Everything the agent writes goes through the same checks as any model's output: quotes are matched against the source, rules are compiled against the schema.
+
+**Tools in, guarded actions out.** Give it the tool definitions your agent already has (`tools.json` in the OpenAI, Anthropic or MCP layout) next to the policies. Each tool becomes an action with the tool's own argument names, and the rules found in the documents attach to it. `order_id` becomes a reference to the order, so a rule can say `params.order_id.customer.fraud_flag`. At run time the agent asks nano-onto before it calls the tool.
+
+**What counts as done.** Behavior, not a draft that looks right. `gate` passes only when no answer is missing, the sources have not changed since the build, every conflict has a decision, nothing invalid or unverified was left out silently, the approved files are exactly what those decisions produce -- and every scenario in `scenarios.yaml` behaves as it says, with **every approved rule firing in at least one scenario**. A rule nobody tested is not done.
+
+**You make the calls.** Two documents with different limits is a business decision: `approve --resolve C1=schedule` or `keep:<rule>`. Decisions are recorded in `decisions.json`, accumulate across runs, and are dropped when the conflict they were about changes.
+
+```bash
+ontology-anything go ./policies ./exports ./tools.json -o onto-out   # stage: waiting_for_answers → review → done
+ontology-anything approve onto-out --resolve C1=schedule
+ontology-anything gate onto-out                                       # exit code 0 = done
+```
+
+### Status
+
+| Path | Status | Checked on |
+|---|---|---|
+| Agent loop through the CLI | Run end to end | [`examples/support_agent`](examples/support_agent): Claude wrote the answers and scenarios through `go`; 9 rules, all verified and compiled on the first turn, 14 scenarios, gate passed |
+| Replay of recorded answers | Tested | both examples, in CI |
+| `gate` refuses planted faults | Tested | `selftest`: 10 of 10 |
+| `setup`, `doctor`, MCP server | Tested | this repository's tests (files written, JSON-RPC exchanged over stdio) |
+| Skill / MCP tools loaded inside Claude Code, Cursor, Codex | Not exercised yet | |
+| Claude Code plugin install | Not exercised yet | |
+| A model API (`build --llm openai`) | Tested against a local stub only | no run against a real endpoint yet |
+
+**Run end to end** means a real agent did the work on files it had not seen; **Tested** means covered by this repository's tests. Details: [docs/agents.md](docs/agents.md).
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `ontology-anything go [inputs] -o <out>` | One turn of the loop: build as far as the answers allow, list the tasks or the failing checks, write `TASK.md` |
+| `ontology-anything approve <out>` | Record decisions (`--resolve`, `--drop`, `--include-unverified`, `--reset`) and write `ontology.yaml` + `seed.json` |
+| `ontology-anything gate <out>` | The definition of done |
+| `ontology-anything build <inputs> -o <out>` | The same pipeline in one pass with a model API, a recording or no model |
+| `ontology-anything selftest` | Plant broken ontologies in a scratch folder and check that `gate` refuses each |
+| `ontology-anything demo` | The bundled procurement example, from documents to a passing gate |
+| `ontology-anything setup` / `doctor` / `mcp` | Install for agents, check the installation, MCP server |
+
+---
+
 ## 🎉 News
+
+- [X] [2026.12] 🎯 v0.3.0: **agent-driven builds** -- `go` hands each model call to your coding agent as a task (no API key), `gate` defines done with scenarios and rule coverage, `selftest` checks the checks; **tool definitions** (OpenAI / Anthropic / MCP) become actions that rules attach to; skill, MCP server, Claude Code plugin, `setup` and `doctor`.
 
 - [X] [2026.11] 🎯 v0.2.0: **tables inside documents** (Markdown, DOCX, HTML) are read in place and record lists become data; **long corpora** get concurrent extraction, an on-disk answer cache with resume, automatic retries and an optional filter for chunks without rules.
 - [X] [2026.11] 🎯 Ontology-Anything v0.1.0 is released: tables + documents → reviewed, executable ontology, with a demo that runs without an API key.
@@ -46,7 +110,10 @@ It is built on one principle: **the model is not trusted**. Every rule must quot
 
 ### 🎯 Key Features
 
-- **🔄 End-to-End Pipeline** - From a folder of mixed files to an ontology that agents can act on, in two commands: `build` and `approve`
+- **🤖 Agent-Driven, No API Key** - Your coding agent is the model: `go` issues tasks, the agent answers, and the same checks apply to everything it writes
+- **🚦 A Definition of Done** - `gate` passes only when nothing was left out silently and every approved rule fires in a scenario you wrote from the documents
+- **🧰 Tool Definitions as Input** - The tools an agent already has become actions; rules from the documents attach to them and are enforced before the tool is called
+- **🔄 End-to-End Pipeline** - From a folder of mixed files to an ontology that agents can act on: `go` (or `build`), `approve`, `gate`
 - **📑 Rules, Not Just Facts** - Extracts typed actions with parameters, allowed roles and effects, guarded by `deny` / `warn` / `require_approval` rules
 - **🔍 Verbatim Provenance** - Every rule and fact carries the sentence it relies on; quotes that are not found in the source are marked UNVERIFIED and left out by default
 - **🧪 Compile-Checked** - Every action and rule is compiled by nano-onto against the inferred schema; rules on fields that do not exist are INVALID
@@ -167,9 +234,29 @@ approved: 2 object types, 3 actions, 6 rules
   2026-11-24: 40000 元采购 -> pending_approval ['dept_manager']
   2026-12-02: 40000 元采购 -> pending_approval ['cfo', 'dept_manager']
   向 S-003（通知里拉黑的供应商）采购 -> denied: 不得向黑名单供应商采购
+
+== 5. gate: is it done? (expected to refuse: two items were left out without a decision)
+  [pass] answers
+  [pass] inputs
+  [FAIL] nothing left out silently
+         rule:no_purchase_from_suspended is invalid (...): fix the answer it came from, or drop it on purpose ...
+         rule:warn_rating_c is unverified (...): fix the answer it came from, or drop it on purpose ...
+  [pass] decisions
+  [pass] approved files
+  [pass] scenarios
+  [pass] rule coverage
+gate: not passed
+
+== 6. drop the two bad rules on purpose, then gate again
+  reusing earlier decisions: C1=schedule  (--reset to start over)
+  dropped rule:no_purchase_from_suspended (by request)
+  dropped rule:warn_rating_c (by request)
+approved: 2 object types, 3 actions, 6 rules
+  [pass] answers ... [pass] rule coverage
+gate: PASSED
 ```
 
-(Output trimmed. Add `--out demo-out` to keep `review.md`, `ontology.yaml` and `seed.json`.)
+(Output trimmed. Add `--out demo-out` to keep `review.md`, `ontology.yaml`, `seed.json` and `gate.json`.)
 
 ### Usage Examples
 
@@ -295,6 +382,7 @@ print(schema.object_types, schema.link_types)
 
 The `examples/` directory contains:
 
+- **`support_agent/`**: An agent scenario -- two tools (`issue_refund`, `close_account`), a refund policy, a later notice and two CSV files. The recorded answers and the 14 scenarios were written by a coding agent through `go`; replay it with `ontology-anything go examples/support_agent -o out --llm replay:examples/support_agent/cassette.json --today 2026-06-20`
 - **`procurement_example.py`**: End-to-end with the Python API -- load, build, review, approve, then execute actions with nano-onto. `--live` calls a real model instead of the recording
 - **`tables_only_example.py`**: What schema induction infers from spreadsheets alone; pass your own files or folders
 - **`custom_llm_example.py`**: Wrapping a model client with logging and an on-disk cache
@@ -353,6 +441,9 @@ OA_WORKERS=8                                 # Optional default for `build --wor
 | `--accept-suggestions` | take the suggestion for every conflict |
 | `--drop <item id>` | leave an item out: `rule:…`, `action:…`, `fact:…`, `role:…`, `object_type:…` |
 | `--include-unverified` | keep items whose quotes could not be matched (e.g. OCR noise) -- read them first |
+| `--reset` | forget the decisions recorded by earlier `approve` runs |
+
+Decisions are stored in `decisions.json` and each run adds to them, so `approve out` on its own re-applies what was decided before.
 
 ### Parser Configuration
 
@@ -368,6 +459,12 @@ OA_WORKERS=8                                 # Optional default for `build --wor
 | `ontology.draft.yaml` | `build` | the unapproved ontology, for diffing |
 | `ontology.yaml`, `seed.json` | `approve` | what nano-onto loads |
 | `approval.log` | `approve` | what was kept, dropped, scheduled and applied |
+| `decisions.json` | `approve` | the decisions themselves, reused by later runs and by `gate` |
+| `project.json` | `go`, `build` | inputs, options and a fingerprint of every source file |
+| `tasks/`, `answers/` | `go` / your agent | one prompt and one answer per model call, in agent mode |
+| `TASK.md` | `go`, `gate` | what is left to do, always current |
+| `scenarios.yaml` | you or your agent | requests and their expected outcome; run by `gate` |
+| `gate.json` | `gate` | every check with its findings |
 
 ---
 
@@ -385,6 +482,10 @@ OA_WORKERS=8                                 # Optional default for `build --wor
 
 - **Delimited text** - `.csv` (comma, semicolon or tab, detected), `.tsv`
 - **Excel** - `.xlsx`, `.xlsm`; one object type per sheet (needs `[office]`)
+
+### Tool Definitions
+
+- **`.json`** - tool lists in the OpenAI (`function`), Anthropic (`input_schema`) or MCP (`inputSchema`) layout; other JSON files are skipped and listed in the notes
 - **Tables inside documents** - Markdown pipe tables, DOCX tables, HTML `<table>`, and whatever Docling exports as tables
 
 ### What Is Extracted
@@ -401,6 +502,8 @@ Unsupported files are skipped and listed in the notes of the review report.
 
 ## ⚠️ Limitations
 
+- The skill, the MCP tools and the plugin have not been loaded inside an actual agent client yet, and no build has run against a real model API; see [Status](#status).
+- Rule coverage means each rule *fires* in some scenario. It does not prove the thresholds are right; that depends on scenarios written from the documents.
 - By default every chunk of every document is sent to the model once. The cache makes rebuilds cheap and `--skip-irrelevant` drops chunks without rule wording, but there is no retrieval of the relevant chunks per action yet (see roadmap).
 - With `--workers` above 1, chunks in the same batch cannot reuse each other's action names, which can produce duplicate actions on corpora where many documents describe the same operation.
 - Tables in PDFs need `--parser docling`; merged cells in DOCX and HTML tables are flattened.
@@ -410,6 +513,7 @@ Unsupported files are skipped and listed in the notes of the review report.
 
 ## 🗺️ Roadmap
 
+- [x] Agent-driven builds, `gate` with scenarios and rule coverage, tool definitions as input
 - [x] Tables inside documents (Markdown, DOCX, HTML) as rule text and as data
 - [x] Long corpora: concurrent extraction, answer cache with resume, retries, optional chunk filter
 - [ ] Long documents: retrieval of relevant chunks per action instead of every chunk
@@ -447,6 +551,12 @@ If you find Ontology-Anything useful in your work, please cite the repository:
         <a href="https://github.com/JayLZhou/nano-ontology">
           <b>⚡ nano-onto</b><br>
           <sub>The executable ontology runtime<br>these outputs run on</sub>
+        </a>
+      </td>
+      <td align="center">
+        <a href="https://github.com/erkamyaman/rust-anything">
+          <b>🦀 rust-anything</b><br>
+          <sub>The agent loop and the gate<br>are modelled on it</sub>
         </a>
       </td>
       <td align="center">

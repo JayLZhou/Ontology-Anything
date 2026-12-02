@@ -1,0 +1,11 @@
+{
+  "name": "ontology-anything",
+  "version": "0.3.0",
+  "description": "Build the ontology layer for an agent from documents, tables and tool definitions; done only when the gate passes.",
+  "author": {
+    "name": "JayLZhou"
+  },
+  "homepage": "https://github.com/JayLZhou/Ontology-Anything",
+  "repository": "https://github.com/JayLZhou/Ontology-Anything",
+  "license": "MIT"
+}

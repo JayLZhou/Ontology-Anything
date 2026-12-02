@@ -157,11 +157,11 @@ def test_later_batches_see_actions_found_by_earlier_ones(tmp_path):
     serial = _Probe(answers=answers)
     build(corpus, serial, workers=1)
     assert "approve_order" not in serial.prompts["extract:long.md#0"]
-    assert '"approve_order": ["amount"]' in serial.prompts["extract:long.md#1"]
+    assert '"approve_order": {"amount": "number"}' in serial.prompts["extract:long.md#1"]
     batched = _Probe(answers=answers)
     build(corpus, batched, workers=2)
     assert "approve_order" not in batched.prompts["extract:long.md#1"]  # same batch as chunk 0
-    assert '"approve_order": ["amount"]' in batched.prompts["extract:long.md#2"]
+    assert '"approve_order": {"amount": "number"}' in batched.prompts["extract:long.md#2"]
 
 
 def test_worker_count_does_not_change_a_replayed_draft():

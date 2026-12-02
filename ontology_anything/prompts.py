@@ -66,7 +66,7 @@ def extract_prompt(doc_id: str, text: str, object_types, link_types, roles, know
 {schema_summary(object_types, link_types)}
 
 Roles: {role_list}
-Actions already extracted from other documents (reuse these names when the text refers to them): {actions}
+Actions already known, with their parameters and types (reuse these names and parameters when the text refers to them; a parameter typed as an object type exposes that object's properties, e.g. params.<parameter>.<property>): {actions}
 
 {DSL_GUIDE}
 

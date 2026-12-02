@@ -1,0 +1,14 @@
+{
+  "name": "ontology-anything",
+  "owner": {
+    "name": "JayLZhou"
+  },
+  "description": "ontology-anything: build the ontology layer for an agent from documents, tables and tool definitions, and prove it behaves as the documents say.",
+  "plugins": [
+    {
+      "name": "ontology-anything",
+      "source": "./plugin",
+      "description": "Build object types, links, roles and rule-checked actions from policies, spreadsheets and tool definitions, with every quote verified and every rule compiled. Needs the ontology-anything CLI on PATH (pip install git+https://github.com/JayLZhou/Ontology-Anything)."
+    }
+  ]
+}
